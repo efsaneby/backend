@@ -52,9 +52,18 @@ public class PayrollService : IPayrollService
                 Date = w.Date.ToString("yyyy-MM-dd"),
                 StartTime = w.StartTime.ToString(@"hh\:mm"),
                 EndTime = w.EndTime.ToString(@"hh\:mm"),
+                BreakTime = w.TotalBreakTime.ToString(@"hh\:mm"),
                 ExtraBreakTime = w.ExtraBreakTime.ToString(@"hh\:mm"),
+                NetHours = w.NetHours,
+                NightHours = w.NightHours,
+                NightToeslagAmount = (decimal)w.NightToeslagAmount
+
+
             };
         }).ToList();
+
+        var nightToeslagTotal = workDays.Sum(w => w.NightToeslagAmount);
+
 
         var truckSegments = await _context.TruckStaySegments
             .Where(s => s.UserId == userId && s.StayStart.Month == month && s.StayStart.Year == year)
@@ -87,21 +96,7 @@ public class PayrollService : IPayrollService
             )
             .ToListAsync();
 
-        var totalHours = workDays.Sum(w =>
-        {
-            try
-            {
-                var start = TimeSpan.Parse(w.StartTime);
-                var end = TimeSpan.Parse(w.EndTime);
-                var breakTime = TimeSpan.Parse(w.ExtraBreakTime);
-                return (int)((end - start - breakTime).TotalHours);
-            }
-            catch
-            {
-                Console.WriteLine($"⚠️ Saat hesaplamasında hata: {w.Date}");
-                return 0;
-            }
-        });
+        var totalHours = workDays.Sum(w => w.NetHours);
 
         var hourlyWage = scaleEntry.HourlyWage100;
         var grossSalary = scaleEntry.MonthlySalary;
@@ -128,7 +123,7 @@ public class PayrollService : IPayrollService
             MonthlySalary = scaleEntry.MonthlySalary,
             WeeklyDays = 4,
             DailyHours = 8,
-            TotalHours = totalHours,
+            TotalHours = (int)totalHours,
             GrossSalary = grossSalary,
             Deductions = deductions,
             Toeslag = toeslag,
@@ -138,7 +133,8 @@ public class PayrollService : IPayrollService
             DeductionRules = deductionRules,
             OvertimeHours130 = overtimeHours130,
             SaturdayHours150 = saturdayHours150,
-            SundayHours200 = sundayHours200
+            SundayHours200 = sundayHours200,
+            NightToeslagTotal = nightToeslagTotal
         };
 
         Console.WriteLine("✅ DTO başarıyla oluşturuldu");
