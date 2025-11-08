@@ -29,6 +29,32 @@ namespace backend.Services
 
                 if (totalDays == 1)
                 {
+                    decimal generalToeslag = 0;
+                    decimal eveningToeslag = 0;
+                    decimal nightToeslag = 0;
+                    decimal fixedToeslag = 0;
+
+                    if (totalHours < 4)
+                    {
+                        // ❌ No toeslag
+                        generalToeslag = 0;
+                    }
+                    else if (dto.StayStart.Hour < 14 && dto.StayEnd.Hour >= 18)
+                    {
+                        // ✅ Evening toeslag applies
+                        eveningToeslag = (decimal)eveningHours * 3.65m;
+                    }
+                    else if (dto.StayStart.Hour >= 14 && totalHours >= 12)
+                    {
+                        // ✅ Fixed toeslag applies
+                        fixedToeslag = 15.22m;
+                    }
+                    else
+                    {
+                        // ✅ General hourly toeslag
+                        generalToeslag = (decimal)totalHours * 0.80m;
+                    }
+
                     segments.Add(new TruckStaySegmentDto
                     {
                         Date = dto.StayStart.Date,
@@ -40,10 +66,10 @@ namespace backend.Services
                         GeneralHours = generalHours,
                         EveningHours = eveningHours,
                         NightHours = nightHours,
-                        GeneralToeslag = (decimal)generalHours * generalRate,
-                        EveningToeslag = (decimal)eveningHours * eveningRate,
-                        NightToeslag = (decimal)nightHours * nightRate,
-                        FixedToeslag = 0.00m,
+                        GeneralToeslag = generalToeslag,
+                        EveningToeslag = eveningToeslag,
+                        NightToeslag = nightToeslag,
+                        FixedToeslag = fixedToeslag,
                         TravelAllowance = TravelAllowancePerSegment * 2 // ✅ çift ödeme
                     });
                 }

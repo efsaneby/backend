@@ -4,6 +4,7 @@ using backend.Models;
 using backend.Services;
 using backend.Utils;
 using Microsoft.EntityFrameworkCore;
+using System.Globalization;
 
 public class PayrollService : IPayrollService
 {
@@ -42,28 +43,20 @@ public class PayrollService : IPayrollService
             .Where(w => w.UserId == userId && w.Date.Month == month && w.Date.Year == year)
             .ToListAsync();
 
-        var workDays = workEntries.Select(w =>
+        var workDays = workEntries.Select(w => new WorkDayDto
         {
-
-
-            return new WorkDayDto
-            {
-                UserId = w.UserId,
-                Date = w.Date.ToString("yyyy-MM-dd"),
-                StartTime = w.StartTime.ToString(@"hh\:mm"),
-                EndTime = w.EndTime.ToString(@"hh\:mm"),
-                BreakTime = w.TotalBreakTime.ToString(@"hh\:mm"),
-                ExtraBreakTime = w.ExtraBreakTime.ToString(@"hh\:mm"),
-                NetHours = w.NetHours,
-                NightHours = w.NightHours,
-                NightToeslagAmount = (decimal)w.NightToeslagAmount
-
-
-            };
+            UserId = w.UserId,
+            Date = w.Date.ToString("yyyy-MM-dd"),
+            StartTime = w.StartTime.ToString(@"hh\:mm"),
+            EndTime = w.EndTime.ToString(@"hh\:mm"),
+            BreakTime = w.TotalBreakTime.ToString(@"hh\:mm"),
+            ExtraBreakTime = w.ExtraBreakTime.ToString(@"hh\:mm"),
+            NetHours = w.NetHours,
+            NightHours = w.NightHours,
+            NightToeslagAmount = (decimal)w.NightToeslagAmount
         }).ToList();
 
         var nightToeslagTotal = workDays.Sum(w => w.NightToeslagAmount);
-
 
         var truckSegments = await _context.TruckStaySegments
             .Where(s => s.UserId == userId && s.StayStart.Month == month && s.StayStart.Year == year)
@@ -97,18 +90,69 @@ public class PayrollService : IPayrollService
             .ToListAsync();
 
         var totalHours = workDays.Sum(w => w.NetHours);
-
         var hourlyWage = scaleEntry.HourlyWage100;
         var grossSalary = scaleEntry.MonthlySalary;
         var toeslag = truckSegments.Sum(s => s.TotalToeslag);
         var travelCost = truckSegments.Sum(s => s.TravelAllowance);
-        var deductions = deductionRules.Sum(d => d.AppliedAmount);
-        var netSalary = grossSalary - deductions + toeslag + travelCost;
-
         var overtimeHours130 = totalHours > 174 ? totalHours - 174 : 0;
+        var overtimeAmount130 = (decimal)overtimeHours130 * hourlyWage * 1.3m;
+
+        // ✅ Kesinti hesaplama
+        foreach (var rule in deductionRules)
+        {
+            decimal target = 0;
+
+            if (rule.Type == "fixed")
+            {
+                rule.AppliedAmount = rule.Value;
+            }
+            else if (rule.Type == "percentage" && !string.IsNullOrWhiteSpace(rule.TargetAmount))
+            {
+                if (rule.IsReference)
+                {
+                    target = rule.TargetAmount switch
+                    {
+                        "Overtime130" => overtimeAmount130,
+                        "GrossSalary" => grossSalary,
+                        "NightToeslagTotal" => nightToeslagTotal,
+                        _ => LogUnknownReference(rule.TargetAmount)
+                    };
+                }
+                else
+                {
+                    if (decimal.TryParse(rule.TargetAmount, NumberStyles.Any, CultureInfo.InvariantCulture, out var parsed))
+                    {
+                        target = parsed;
+                    }
+                    else
+                    {
+                        Console.WriteLine($"❌ Parse hatası: TargetAmount='{rule.TargetAmount}'");
+                        target = 0;
+                    }
+                }
+
+                rule.AppliedAmount = Math.Round(target * rule.Value / 100, 2);
+                Console.WriteLine($"🔍 {rule.Name}: Target={target}, Value={rule.Value}, Applied={rule.AppliedAmount}");
+            }
+        }
+
+        decimal LogUnknownReference(string reference)
+        {
+            Console.WriteLine($"⚠️ Bilinmeyen referans: '{reference}' → AppliedAmount = 0");
+            return 0;
+        }
+
+        // ✅ Veritabanına yaz
+        _context.DeductionRules.UpdateRange(deductionRules);
+        await _context.SaveChangesAsync();
+
+        var totalDeductions = deductionRules.Sum(d => d.AppliedAmount);
+        var netSalary = grossSalary - totalDeductions + toeslag + travelCost;
+
         var saturdayHours150 = await _context.WorkEntries
             .Where(w => w.UserId == userId && w.Date.Month == month && w.Date.Year == year)
             .SumAsync(w => w.Hours150);
+
         var sundayHours200 = await _context.WorkEntries
             .Where(w => w.UserId == userId && w.Date.Month == month && w.Date.Year == year)
             .SumAsync(w => w.Hours200);
@@ -120,12 +164,12 @@ public class PayrollService : IPayrollService
             Name = user.FullName,
             SalaryLevel = user.SalaryLevel,
             HourlyWage = hourlyWage,
-            MonthlySalary = scaleEntry.MonthlySalary,
+            MonthlySalary = grossSalary,
             WeeklyDays = 4,
             DailyHours = 8,
             TotalHours = (int)totalHours,
             GrossSalary = grossSalary,
-            Deductions = deductions,
+            Deductions = totalDeductions,
             Toeslag = toeslag,
             NetSalary = netSalary,
             WorkEntries = workDays,
@@ -140,6 +184,4 @@ public class PayrollService : IPayrollService
         Console.WriteLine("✅ DTO başarıyla oluşturuldu");
         return dto;
     }
-
-  
 }

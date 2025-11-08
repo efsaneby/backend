@@ -1,5 +1,5 @@
 ﻿using backend.Data;
-using Microsoft.AspNetCore.Http;
+using backend.Models;
 using Microsoft.AspNetCore.Mvc;
 
 namespace backend.Controllers
@@ -22,22 +22,14 @@ namespace backend.Controllers
             if (rule == null)
                 return BadRequest("Gider tanımı boş olamaz.");
 
-            // Gerçek uygulanacak tutarı hesapla
-            if (rule.Type == "percentage" && rule.TargetAmount.HasValue)
-            {
-                rule.AppliedAmount = rule.Value * rule.TargetAmount.Value / 100;
-            }
-            else
-            {
-                rule.AppliedAmount = rule.Value;
-            }
+            // AppliedAmount hesaplanmaz — PayrollService içinde yapılmalı
+            rule.AppliedAmount = 0;
 
             _context.DeductionRules.Add(rule);
             _context.SaveChanges();
 
             return Ok(rule);
         }
-
 
         // GET: api/deductions
         [HttpGet]
@@ -73,7 +65,6 @@ namespace backend.Controllers
             if (existing == null)
                 return NotFound();
 
-            // Alanları güncelle
             existing.Name = updated.Name;
             existing.StartDate = updated.StartDate;
             existing.EndDate = updated.EndDate;
@@ -81,11 +72,11 @@ namespace backend.Controllers
             existing.Type = updated.Type;
             existing.Value = updated.Value;
             existing.TargetAmount = updated.TargetAmount;
+            existing.IsReference = updated.IsReference;
             existing.IsActive = updated.IsActive;
 
             _context.SaveChanges();
             return Ok(existing);
         }
-
     }
 }
