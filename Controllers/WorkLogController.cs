@@ -64,6 +64,31 @@ namespace backend.Controllers
                 return BadRequest("Saat formatı geçersiz.");
             }
 
+            Console.WriteLine($"🧪 Kullanıcı ID: {user.Id}, SalaryLevel: {user.SalaryLevel}");
+
+            var scaleCode = new string(user.SalaryLevel.TakeWhile(char.IsLetter).ToArray()); // "D"
+            var stepPart = new string(user.SalaryLevel.SkipWhile(char.IsLetter).ToArray());  // "6"
+
+            if (!int.TryParse(stepPart, out var step))
+            {
+                Console.WriteLine($"❌ SalaryLevel adımı parse edilemedi: {user.SalaryLevel}");
+                return BadRequest("Kullanıcının scale adımı geçersiz.");
+            }
+
+            var scaleEntry = _context.SalaryScaleEntries
+                .Where(s => s.ScaleCode == scaleCode && s.Step == step)
+                .OrderByDescending(s => s.Year)
+                .FirstOrDefault();
+
+            if (scaleEntry == null)
+            {
+                Console.WriteLine($"❌ Scale eşleşmesi bulunamadı: Code={scaleCode}, Step={step}");
+                return BadRequest("Kullanıcının scale bilgisi bulunamadı.");
+            }
+
+            var hourlyWage = (double)scaleEntry.HourlyWage100;
+
+
             var fullStart = parsedDate + startTime;
             var fullEnd = parsedDate + endTime;
 
@@ -76,7 +101,7 @@ namespace backend.Controllers
 
             double totalMonthHoursSoFar = currentMonthEntries.Sum(e => e.NetHours);
 
-            var result = _overtimeService.Calculate(dto, totalMonthHoursSoFar);
+            var result = _overtimeService.Calculate(dto, totalMonthHoursSoFar, hourlyWage);
 
             var entry = new WorkEntry
             {

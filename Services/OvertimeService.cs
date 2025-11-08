@@ -6,7 +6,7 @@ namespace backend.Services
     {
         private const int MonthlyThreshold = 174;
 
-        public OvertimeCalculationResult Calculate(WorkDayCreateDto dto, double totalMonthHoursSoFar)
+        public OvertimeCalculationResult Calculate(WorkDayCreateDto dto, double totalMonthHoursSoFar, double hourlyWage)
         {
             if (!TimeSpan.TryParse(dto.StartTime, out var startTime) ||
                 !TimeSpan.TryParse(dto.EndTime, out var endTime) ||
@@ -59,7 +59,7 @@ namespace backend.Services
 
             // ✅ Gece saatleri hesaplama (21:00–05:00 arası)
             var nightHours = CalculateNightHours(startTime, endTime);
-            var nightToeslagAmount = Math.Round(nightHours * netHours * 0.19, 2); // %19 oran
+            var nightToeslagAmount = Math.Round(nightHours * hourlyWage * 0.19, 2);
 
             return new OvertimeCalculationResult
             {
@@ -70,6 +70,8 @@ namespace backend.Services
                 OvertimeHours = overtimeHours,
                 IsHoliday = isHoliday,
                 DayType = dayType,
+                NightHours = nightHours,
+                NightToeslagAmount = nightToeslagAmount
             };
         }
 
@@ -87,9 +89,9 @@ namespace backend.Services
 
         private double CalculateNightHours(TimeSpan start, TimeSpan end)
         {
-            // Gece aralığı: 21:00–05:00
-            var nightStart = new TimeSpan(21, 0, 0);
-            var nightEnd = new TimeSpan(5, 0, 0);
+            // Gece vardiyası gibi: end < start → ertesi güne taşır
+            if (end < start)
+                end = end.Add(TimeSpan.FromDays(1));
 
             double total = 0;
             var current = start;
@@ -97,15 +99,24 @@ namespace backend.Services
             while (current < end)
             {
                 var next = current.Add(TimeSpan.FromMinutes(15));
-                if ((current >= nightStart) || (current < nightEnd))
+                if (IsNightTime(current))
                 {
-                    total += 0.25; // 15 dakika = 0.25 saat
+                    total += 0.25;
                 }
                 current = next;
             }
 
             return Math.Round(total, 2);
         }
+
+        private bool IsNightTime(TimeSpan time)
+        {
+            // Gece aralığı: 21:00–05:00
+            return time.Hours >= 21 || time.Hours < 5;
+        }
+
+
+
 
     }
 }
